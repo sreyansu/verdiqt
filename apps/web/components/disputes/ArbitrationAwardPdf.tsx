@@ -10,9 +10,29 @@ interface ArbitrationAwardPdfProps {
 export function ArbitrationAwardPdf({ dispute, verdict, contract }: ArbitrationAwardPdfProps) {
   if (!dispute || !verdict) return null;
 
-  const totalEscrow = contract?.escrowWallet?.heldAmount || contract?.totalAmount || 0;
-  const freelancerPayout = (totalEscrow * (verdict.freelancerReleasePercent || 0)) / 100;
-  const clientRefund = (totalEscrow * (verdict.clientRefundPercent || 0)) / 100;
+  const sr = verdict?.structuredReport;
+  const valuation = verdict?.valuationResult;
+  const totalEscrow =
+    sr?.caseSummary?.disputedEscrowAmount ??
+    valuation?.disputedEscrowAmount ??
+    contract?.escrowWallet?.heldAmount ??
+    contract?.totalAmount ??
+    0;
+
+  const hasFinancialRec =
+    sr?.financialRecommendation?.status === "RECOMMENDED" ||
+    valuation?.financialRecommendationStatus === "RECOMMENDED" ||
+    valuation?.hasFinancialRecommendation === true;
+
+  const isNoFinancialRec =
+    sr?.financialRecommendation?.status === "NO_FINANCIAL_RECOMMENDATION" ||
+    valuation?.financialRecommendationStatus === "NO_FINANCIAL_RECOMMENDATION" ||
+    valuation?.hasFinancialRecommendation === false;
+
+  const freelancerPercent = isNoFinancialRec ? 0 : (sr?.financialRecommendation?.freelancerReleasePercent ?? verdict.freelancerReleasePercent ?? 0);
+  const clientPercent = isNoFinancialRec ? 0 : (sr?.financialRecommendation?.clientRefundPercent ?? verdict.clientRefundPercent ?? 0);
+  const freelancerPayout = (totalEscrow * freelancerPercent) / 100;
+  const clientRefund = (totalEscrow * clientPercent) / 100;
   const awardDate = verdict.createdAt ? new Date(verdict.createdAt) : new Date();
 
   return (
@@ -122,7 +142,7 @@ export function ArbitrationAwardPdf({ dispute, verdict, contract }: ArbitrationA
         </div>
       </div>
 
-      {/* Final Arbitral Award / Fund Distribution */}
+      {/* Financial Recommendation / Escrow Status */}
       <div style={{ marginBottom: "24px" }}>
         <h3
           style={{
@@ -136,40 +156,51 @@ export function ArbitrationAwardPdf({ dispute, verdict, contract }: ArbitrationA
             marginBottom: "12px",
           }}
         >
-          1. Binding Fund Distribution Award
+          1. {verdict.acceptedAt ? "Accepted Settlement Allocation" : "Advisory Financial Recommendation"}
         </h3>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px", textAlign: "center" }}>
-          <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", padding: "12px", borderRadius: "6px" }}>
-            <div style={{ fontSize: "10px", color: "#166534", fontWeight: "600", textTransform: "uppercase" }}>
-              Freelancer Release
+        {isNoFinancialRec ? (
+          <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fde68a", padding: "12px 14px", borderRadius: "6px" }}>
+            <div style={{ fontSize: "12px", fontWeight: "700", color: "#92400e" }}>
+              No financial recommendation — additional evidence required
             </div>
-            <div style={{ fontSize: "18px", fontWeight: "800", color: "#15803d", marginTop: "4px" }}>
-              ₹{freelancerPayout.toLocaleString("en-IN")}
+            <div style={{ fontSize: "11px", color: "#78350f", marginTop: "4px" }}>
+              Disputed escrow funds (₹{totalEscrow.toLocaleString("en-IN")}) remain held pending verifiable deliverable evidence or human tribunal review.
             </div>
-            <div style={{ fontSize: "10px", color: "#166534" }}>{verdict.freelancerReleasePercent}% of Escrow</div>
           </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px", textAlign: "center" }}>
+            <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", padding: "12px", borderRadius: "6px" }}>
+              <div style={{ fontSize: "10px", color: "#166534", fontWeight: "600", textTransform: "uppercase" }}>
+                Freelancer Release
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: "800", color: "#15803d", marginTop: "4px" }}>
+                ₹{freelancerPayout.toLocaleString("en-IN")}
+              </div>
+              <div style={{ fontSize: "10px", color: "#166534" }}>{freelancerPercent}% of Escrow</div>
+            </div>
 
-          <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", padding: "12px", borderRadius: "6px" }}>
-            <div style={{ fontSize: "10px", color: "#991b1b", fontWeight: "600", textTransform: "uppercase" }}>
-              Client Refund
+            <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", padding: "12px", borderRadius: "6px" }}>
+              <div style={{ fontSize: "10px", color: "#991b1b", fontWeight: "600", textTransform: "uppercase" }}>
+                Client Refund
+              </div>
+              <div style={{ fontSize: "18px", fontWeight: "800", color: "#b91c1c", marginTop: "4px" }}>
+                ₹{clientRefund.toLocaleString("en-IN")}
+              </div>
+              <div style={{ fontSize: "10px", color: "#991b1b" }}>{clientPercent}% of Escrow</div>
             </div>
-            <div style={{ fontSize: "18px", fontWeight: "800", color: "#b91c1c", marginTop: "4px" }}>
-              ₹{clientRefund.toLocaleString("en-IN")}
-            </div>
-            <div style={{ fontSize: "10px", color: "#991b1b" }}>{verdict.clientRefundPercent}% of Escrow</div>
-          </div>
 
-          <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", padding: "12px", borderRadius: "6px" }}>
-            <div style={{ fontSize: "10px", color: "#475569", fontWeight: "600", textTransform: "uppercase" }}>
-              Fault Assessment
+            <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", padding: "12px", borderRadius: "6px" }}>
+              <div style={{ fontSize: "10px", color: "#475569", fontWeight: "600", textTransform: "uppercase" }}>
+                Status
+              </div>
+              <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", marginTop: "8px" }}>
+                {hasFinancialRec ? "Advisory Split" : "Provisional Split"}
+              </div>
+              <div style={{ fontSize: "10px", color: "#64748b" }}>Confidence: {Math.round((verdict.confidenceScore || 0.6) * 100)}%</div>
             </div>
-            <div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a", marginTop: "8px" }}>
-              Client: {verdict.clientFaultPercent}% | Freelancer: {verdict.freelancerFaultPercent}%
-            </div>
-            <div style={{ fontSize: "10px", color: "#64748b" }}>Confidence: {Math.round((verdict.confidenceScore || 0.85) * 100)}%</div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Judicial Reasoning & Statutory Basis */}

@@ -28,6 +28,7 @@ import notificationRoutes from "./routes/notifications";
 import userRoutes from "./routes/users";
 import messageRoutes from "./routes/messages";
 import humanReviewRoutes from "./routes/humanReview";
+import verificationRoutes from "./routes/verification";
 
 const app: any = express();
 const httpServer = createServer(app);
@@ -107,6 +108,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/human-review", humanReviewRoutes);
 app.use("/api/disputes", humanReviewRoutes);
+app.use("/api/verification", verificationRoutes);
 
 // Error handler (must be last)
 app.use(errorHandler);

@@ -33,6 +33,7 @@ import { Card } from "@/components/ui/card";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUserStore } from "@/store/userStore";
 import api from "@/lib/api";
+import VerifiedBadge from "@/components/shared/VerifiedBadge";
 
 export default function PublicProfileViewPage() {
   const params = useParams();
@@ -147,9 +148,10 @@ export default function PublicProfileViewPage() {
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl sm:text-3xl font-display font-bold text-text-primary tracking-tight">
-                  {profile.displayName || profile.name}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-display font-bold text-text-primary tracking-tight flex items-center gap-2">
+                  <span>{profile.displayName || profile.name}</span>
+                  <VerifiedBadge isVerified={profile.isVerified} size="lg" />
                 </h1>
                 <span
                   className={`text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full border uppercase ${

@@ -138,6 +138,16 @@ export interface UncertaintyItem {
   missingEvidence: string[];
 }
 
+export interface DisputedFindingItem {
+  id: string;
+  issue: string;
+  clientPosition?: string;
+  freelancerPosition?: string;
+  evidenceReferences: string[];
+}
+
+export type { FinalTribunalReportDTO } from "./tribunalReportSchema";
+
 export interface NextStepAction {
   targetParty: "CLIENT" | "FREELANCER" | "HUMAN_REVIEWER" | "BOTH";
   action: string;

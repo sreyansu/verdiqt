@@ -29,6 +29,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuthenticatedApi } from "@/lib/useAuthenticatedApi";
 import { useUserStore } from "@/store/userStore";
+import VerifiedBadge from "@/components/shared/VerifiedBadge";
+import DashboardVerificationSection from "@/components/shared/DashboardVerificationSection";
 
 const container = {
   hidden: { opacity: 0 },
@@ -166,7 +168,10 @@ export default function DashboardPage() {
         <div>
           <h1 className="font-display text-2xl lg:text-3xl font-bold flex flex-wrap items-center gap-3">
             <span>Welcome back,</span>
-            <span className="gradient-text">{dbUser?.name || "User"}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="gradient-text">{dbUser?.name || "User"}</span>
+              <VerifiedBadge isVerified={dbUser?.isVerified} size="lg" />
+            </span>
             <span
               className={`text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full border uppercase tracking-wider ${
                 isClient
@@ -213,6 +218,9 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Optional Profile Verification Section */}
+      <DashboardVerificationSection />
 
       {/* Pending Actions Banner */}
       {pendingActions.length > 0 && (

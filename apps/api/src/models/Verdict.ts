@@ -23,6 +23,10 @@ export interface IVerdict extends Document {
   valuationResult?: any;
   structuredReport?: any;
   analysisRunId?: string | null;
+  versionNumber?: number;
+  isSuperseded?: boolean;
+  supersededAt?: Date | null;
+  supersededByRunId?: string | null;
   quantumMeruitCalculation?: any;
   awardHash?: string | null;
   acceptedAt?: Date | null;
@@ -38,7 +42,6 @@ const VerdictSchema = new Schema<IVerdict>(
       type: Schema.Types.ObjectId,
       ref: "Dispute",
       required: true,
-      unique: true,
       index: true,
     },
     clientFaultPercent: { type: Number, required: true },
@@ -61,6 +64,10 @@ const VerdictSchema = new Schema<IVerdict>(
     valuationResult: { type: Schema.Types.Mixed, default: null },
     structuredReport: { type: Schema.Types.Mixed, default: null },
     analysisRunId: { type: String, default: null },
+    versionNumber: { type: Number, default: 1 },
+    isSuperseded: { type: Boolean, default: false },
+    supersededAt: { type: Date, default: null },
+    supersededByRunId: { type: String, default: null },
     quantumMeruitCalculation: { type: Schema.Types.Mixed, default: null },
     awardHash: { type: String, default: null },
     acceptedAt: { type: Date, default: null },

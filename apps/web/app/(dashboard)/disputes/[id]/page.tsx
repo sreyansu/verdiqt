@@ -33,6 +33,7 @@ import { format } from "date-fns";
 import ConfidenceMeter from "@/components/shared/ConfidenceMeter";
 import VerdictPanel from "@/components/disputes/VerdictPanel";
 import EvidenceUploader from "@/components/disputes/EvidenceUploader";
+import VerifiedBadge from "@/components/shared/VerifiedBadge";
 
 const stageConfig: Record<string, { icon: any; color: string; label: string }> = {
   OPEN: { icon: Clock, color: "text-accent-primary", label: "Open" },
@@ -340,7 +341,8 @@ export default function DisputeDetailPage() {
                 &ldquo;{dispute.clientStatement}&rdquo;
               </p>
               <p className="text-xs text-text-secondary mt-3">
-                — {dispute.contract?.client?.name}
+                — {dispute.contract?.client?.name}{" "}
+                <VerifiedBadge isVerified={dispute.contract?.client?.isVerified} size="sm" />
               </p>
             </>
           ) : canRespond && isClient ? (
@@ -379,7 +381,8 @@ export default function DisputeDetailPage() {
                 &ldquo;{dispute.freelancerStatement}&rdquo;
               </p>
               <p className="text-xs text-text-secondary mt-3">
-                — {dispute.contract?.freelancer?.name}
+                — {dispute.contract?.freelancer?.name}{" "}
+                <VerifiedBadge isVerified={dispute.contract?.freelancer?.isVerified} size="sm" />
               </p>
             </>
           ) : canRespond && isFreelancer ? (

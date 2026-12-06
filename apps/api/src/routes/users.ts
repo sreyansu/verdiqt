@@ -24,6 +24,7 @@ function sanitizePublicProfile(user: IUser) {
     displayName: user.displayName || user.name,
     role: user.role,
     avatarUrl: user.avatarUrl,
+    isVerified: Boolean(user.verification?.isVerified),
     country: user.country,
     state: user.state,
     city: user.city,
@@ -214,6 +215,7 @@ router.get(
         availability,
         country,
         language,
+        verifiedOnly,
         sort = "recent",
         limit = "12",
         page = "1",
@@ -224,6 +226,11 @@ router.get(
         role: "FREELANCER",
         isDiscoverable: { $ne: false },
       };
+
+      // Server-side Verified Only filter
+      if (verifiedOnly === "true") {
+        query["verification.isVerified"] = true;
+      }
 
       // Full text / keyword search
       if (q && typeof q === "string" && q.trim()) {

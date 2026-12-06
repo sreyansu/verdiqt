@@ -6,6 +6,32 @@
 
 export type UserRole = "CLIENT" | "FREELANCER" | "ADMIN";
 
+export type VerificationStatus =
+  | "UNVERIFIED"
+  | "PENDING"
+  | "VERIFIED"
+  | "REJECTED";
+
+export interface VerificationDocument {
+  id?: string;
+  type: string;
+  url: string;
+  fileName?: string;
+  uploadedAt: Date | string;
+}
+
+export interface UserVerification {
+  isVerified: boolean;
+  status: VerificationStatus;
+  fullName?: string | null;
+  documentType?: string | null;
+  submittedAt?: Date | string | null;
+  reviewedAt?: Date | string | null;
+  reviewedBy?: string | null;
+  rejectionReason?: string | null;
+  documents?: VerificationDocument[];
+}
+
 export type ContractStatus =
   | "DRAFT"
   | "ACTIVE"
@@ -190,6 +216,8 @@ export interface User {
   hiringPreferences?: ClientHiringPreferences;
   contractExpectations?: ContractExpectations;
   privacySettings?: PrivacySettings;
+  isVerified?: boolean;
+  verification?: UserVerification;
   createdAt: Date;
   updatedAt?: Date;
 }
@@ -288,6 +316,7 @@ export interface Verdict {
   juryPanelReport?: string | null;
   criterionAssessments?: CriterionAssessment[];
   valuationResult?: ValuationResult;
+  structuredReport?: FinalTribunalReportDTO | null;
   quantumMeruitCalculation?: any;
   awardHash?: string | null;
   analysisRunId?: string | null;
@@ -320,10 +349,12 @@ export interface CriterionAssessment {
   criterionId: string;
   contractualObligationId: string;
   description: string;
+  contractualWeight?: number;
   preAgreedWeight?: number;
   status: CriterionStatus;
   supportingEvidenceIds: string[];
   contradictingEvidenceIds: string[];
+  conciseExplanation?: string;
   reasoning: string;
   uncertaintyReason?: string;
   reviewerRequired: boolean;
@@ -345,6 +376,8 @@ export interface ValuationResult {
   supportedCompletionUpperBound: number;
   estimatedValueLowerBound: number;
   estimatedValueUpperBound: number;
+  hasFinancialRecommendation?: boolean;
+  financialRecommendationStatus?: "RECOMMENDED" | "NO_FINANCIAL_RECOMMENDATION";
   recommendedReleaseAmount: number;
   recommendedRefundAmount: number;
   recommendedReleasePercent: number;
@@ -368,6 +401,93 @@ export interface LegalSourceMetadata {
   contentHash: string;
   keyPrinciples: string[];
   verificationStatus: "VERIFIED" | "PENDING_REVIEW";
+}
+
+export interface FinalTribunalReportDTO {
+  caseSummary: {
+    projectName: string;
+    disputeTitle: string;
+    clientName: string;
+    freelancerName: string;
+    disputedMilestoneTitle: string;
+    disputedMilestoneAmount: number;
+    disputedEscrowAmount: number;
+    currency: string;
+    evidenceCount: number;
+  };
+  reviewStatus: {
+    status: "HUMAN_REVIEW_REQUIRED" | "ADVISORY_READY" | "PROVISIONAL" | "RESOLVED";
+    requiresHumanReview: boolean;
+    reason?: string | null;
+    confidenceScore: number;
+    confidenceLabel: string;
+  };
+  financialRecommendation: {
+    status: "RECOMMENDED" | "NO_FINANCIAL_RECOMMENDATION" | "PROVISIONAL";
+    isProvisional: boolean;
+    escrowAmount: number;
+    freelancerReleaseAmount: number | null;
+    clientRefundAmount: number | null;
+    freelancerReleasePercent: number | null;
+    clientRefundPercent: number | null;
+    summary: string;
+    rationale: string;
+  };
+  assessmentSummary: string;
+  verifiedFindings: Array<{
+    id: string;
+    statement: string;
+    evidenceReferences: string[];
+  }>;
+  disputedFindings: Array<{
+    id: string;
+    issue: string;
+    clientPosition?: string;
+    freelancerPosition?: string;
+    evidenceReferences: string[];
+  }>;
+  unresolvedFindings: Array<{
+    id: string;
+    issue: string;
+    impact: string;
+    missingEvidence: string[];
+  }>;
+  criterionAssessments: CriterionAssessment[];
+  legalConsiderations: Array<{
+    statute: string;
+    section: string;
+    relevance: string;
+    uncertaintyNote?: string;
+  }>;
+  requiredActions: Array<{
+    targetParty: "CLIENT" | "FREELANCER" | "HUMAN_REVIEWER" | "BOTH";
+    action: string;
+    purpose: string;
+  }>;
+  limitations: {
+    isAdvisory: boolean;
+    disclaimerText: string;
+    simulatedEscrowNote: string;
+    sha256IntegrityNote: string;
+  };
+  detailedAgentReports: {
+    contractAnalysis: string;
+    forensicAudit: string;
+    clientArguments: string;
+    freelancerArguments: string;
+    neutralFindings: string;
+    legalAssessment: string;
+    valuationMethodology: string[];
+  };
+  auditMetadata: {
+    analysisRunId: string;
+    modelUsed: string;
+    rubricVersion: string;
+    promptVersion: string;
+    analyzedAt: string;
+    awardHash: string;
+    checkpoints: Array<{ node: string; durationMs: number }>;
+  };
 }
 
 export interface HumanReviewItem {

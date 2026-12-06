@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useAuthenticatedApi } from "@/lib/useAuthenticatedApi";
 import { useUserStore } from "@/store/userStore";
+import VerifiedBadge from "@/components/shared/VerifiedBadge";
 
 const CATEGORIES = [
   "All Categories",
@@ -68,6 +69,7 @@ export default function FreelancersDiscoveryPage() {
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [experienceLevel, setExperienceLevel] = useState("ALL");
   const [availability, setAvailability] = useState("ALL");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [sortBy, setSortBy] = useState("recent");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [currentPage, setCurrentPage] = useState(1);
@@ -95,6 +97,9 @@ export default function FreelancersDiscoveryPage() {
       if (availability && availability !== "ALL") {
         params.set("availability", availability);
       }
+      if (verifiedOnly) {
+        params.set("verifiedOnly", "true");
+      }
       if (sortBy) params.set("sort", sortBy);
       params.set("page", String(currentPage));
       params.set("limit", "12");
@@ -109,7 +114,7 @@ export default function FreelancersDiscoveryPage() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedCategory, experienceLevel, availability, sortBy, currentPage, api]);
+  }, [searchQuery, selectedCategory, experienceLevel, availability, verifiedOnly, sortBy, currentPage, api]);
 
   // Debounced search trigger
   useEffect(() => {
@@ -117,13 +122,14 @@ export default function FreelancersDiscoveryPage() {
       fetchFreelancers();
     }, 300);
     return () => clearTimeout(handler);
-  }, [searchQuery, selectedCategory, experienceLevel, availability, sortBy, currentPage]);
+  }, [searchQuery, selectedCategory, experienceLevel, availability, verifiedOnly, sortBy, currentPage]);
 
   const resetFilters = () => {
     setSearchQuery("");
     setSelectedCategory("All Categories");
     setExperienceLevel("ALL");
     setAvailability("ALL");
+    setVerifiedOnly(false);
     setSortBy("recent");
     setCurrentPage(1);
   };
@@ -137,7 +143,8 @@ export default function FreelancersDiscoveryPage() {
     searchQuery.trim() !== "" ||
     selectedCategory !== "All Categories" ||
     experienceLevel !== "ALL" ||
-    availability !== "ALL";
+    availability !== "ALL" ||
+    verifiedOnly;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-20">
@@ -342,6 +349,39 @@ export default function FreelancersDiscoveryPage() {
             <option value="Unavailable">🔴 Unavailable</option>
           </select>
 
+          {/* All Profiles vs Verified Only Filter */}
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setVerifiedOnly(false);
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                !verifiedOnly
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              All Profiles
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVerifiedOnly(true);
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                verifiedOnly
+                  ? "bg-white text-sky-600 shadow-2xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <VerifiedBadge isVerified={true} size="sm" />
+              <span>Verified Only</span>
+            </button>
+          </div>
+
           {hasActiveFilters && (
             <button
               onClick={resetFilters}
@@ -488,9 +528,7 @@ export default function FreelancersDiscoveryPage() {
                           >
                             {freelancer.displayName || freelancer.name}
                           </Link>
-                          <span title="Verified Identity & Contracts">
-                            <CheckCircle2 className="w-4 h-4 text-accent-primary flex-shrink-0" />
-                          </span>
+                          <VerifiedBadge isVerified={freelancer.isVerified} size="sm" />
                         </div>
                         <p className="text-xs font-medium text-slate-500 truncate mt-0.5">
                           {freelancer.professionalTitle || "Independent Professional"}
@@ -656,7 +694,7 @@ export default function FreelancersDiscoveryPage() {
                       >
                         {freelancer.displayName || freelancer.name}
                       </Link>
-                      <CheckCircle2 className="w-4 h-4 text-accent-primary flex-shrink-0" />
+                      <VerifiedBadge isVerified={freelancer.isVerified} size="sm" />
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">
                         <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                         <span>Top Rated</span>

@@ -40,6 +40,7 @@ import { toCanvas } from "html-to-image";
 import jsPDF from "jspdf";
 import { useAuthenticatedApi } from "@/lib/useAuthenticatedApi";
 import { useUserStore } from "@/store/userStore";
+import VerifiedBadge from "@/components/shared/VerifiedBadge";
 import { format } from "date-fns";
 import { auth } from "@/lib/firebase";
 import { ProfessionalContractPdf } from "./ProfessionalContractPdf";
@@ -513,7 +514,10 @@ export default function ContractDetailPage() {
                 </Link>
               )}
             </div>
-            <p className="font-semibold text-sm text-text-primary">{contract.client?.name}</p>
+            <p className="font-semibold text-sm text-text-primary flex items-center gap-1.5">
+              <span>{contract.client?.name}</span>
+              <VerifiedBadge isVerified={contract.client?.isVerified} size="sm" />
+            </p>
             {contract.client?.company && (
               <p className="text-xs text-accent-secondary font-medium truncate">{contract.client.company}</p>
             )}
@@ -535,7 +539,10 @@ export default function ContractDetailPage() {
                 </Link>
               )}
             </div>
-            <p className="font-semibold text-sm text-text-primary">{contract.freelancer?.name}</p>
+            <p className="font-semibold text-sm text-text-primary flex items-center gap-1.5">
+              <span>{contract.freelancer?.name}</span>
+              <VerifiedBadge isVerified={contract.freelancer?.isVerified} size="sm" />
+            </p>
             {contract.freelancer?.professionalTitle && (
               <p className="text-xs text-accent-secondary font-medium truncate">{contract.freelancer.professionalTitle}</p>
             )}

@@ -24,6 +24,8 @@ import {
 import { useAuthenticatedApi } from "@/lib/useAuthenticatedApi";
 import { useUserStore } from "@/store/userStore";
 import { format } from "date-fns";
+import VerdictPanel from "@/components/disputes/VerdictPanel";
+import AdminRegenerateAndHistory from "@/components/disputes/AdminRegenerateAndHistory";
 
 const statusConfig: Record<string, { label: string; className: string }> = {
   OPEN: { label: "Open", className: "bg-accent-primary/20 text-accent-primary" },
@@ -450,163 +452,23 @@ export default function AdminDisputeDetailPage() {
 
       {/* Existing AI Verdict (if any) */}
       {dispute.verdict && (
-        <Card className="glass-elevated p-6 rounded-xl border-border">
-          <h3 className="font-display font-semibold mb-4 flex items-center gap-2">
-            <Scale className="w-4 h-4 text-accent-primary" />
-            AI Verdict {dispute.challengeCount > 0 ? `(Re-analysis #${dispute.challengeCount})` : "(for reference)"}
-          </h3>
-          <div className="space-y-3">
-            <div className="grid md:grid-cols-2 gap-4 text-sm">
-              <div className="p-3 bg-bg-primary rounded-lg border border-border">
-                <p className="text-xs text-text-secondary mb-1">
-                  Client Refund
-                </p>
-                <p className="font-mono font-semibold text-accent-danger">
-                  {dispute.verdict.clientRefundPercent}%
-                </p>
-              </div>
-              <div className="p-3 bg-bg-primary rounded-lg border border-border">
-                <p className="text-xs text-text-secondary mb-1">
-                  Freelancer Release
-                </p>
-                <p className="font-mono font-semibold text-accent-success">
-                  {dispute.verdict.freelancerReleasePercent}%
-                </p>
-              </div>
-            </div>
-            <div className="p-3 bg-bg-primary rounded-lg border border-border">
-              <p className="text-xs text-text-secondary mb-1">AI Reasoning</p>
-              <p className="text-sm text-text-primary leading-relaxed whitespace-pre-wrap">
-                {dispute.verdict.reasoning}
-              </p>
-            </div>
-            <div className="p-3 bg-bg-primary rounded-lg border border-border">
-              <p className="text-xs text-text-secondary mb-1">Contract Analysis</p>
-              <p className="text-sm text-text-primary leading-relaxed">
-                {dispute.verdict.contractAnalysis}
-              </p>
-            </div>
-            <div className="p-3 bg-bg-primary rounded-lg border border-border">
-              <p className="text-xs text-text-secondary mb-1">Evidence Summary</p>
-              <p className="text-sm text-text-primary leading-relaxed">
-                {dispute.verdict.evidenceSummary}
-              </p>
-            </div>
-            {dispute.verdict.legalBasis && (
-              <div className="p-3 bg-gradient-to-r from-accent-primary/5 to-accent-secondary/5 rounded-lg border border-accent-primary/20">
-                <p className="text-xs text-accent-primary font-medium mb-1 flex items-center gap-1">
-                  <Scale className="w-3.5 h-3.5" /> Legal Provisions Applied
-                </p>
-                <p className="text-sm text-text-primary leading-relaxed">
-                  {dispute.verdict.legalBasis}
-                </p>
-              </div>
-            )}
-
-            {/* Multi-Agent Deliberation Reports */}
-            {(dispute.verdict.clientAdvocateReport || dispute.verdict.freelancerDefenseReport || dispute.verdict.juryPanelReport) && (
-              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-                {dispute.verdict.clientAdvocateReport && (
-                  <div className="p-3 bg-red-950/10 border border-red-500/20 rounded-lg">
-                    <p className="text-xs font-bold text-red-400 mb-1">
-                      Client Advocate Prosecution (ICA Section 37/Section 73)
-                    </p>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      {dispute.verdict.clientAdvocateReport}
-                    </p>
-                  </div>
-                )}
-                {dispute.verdict.freelancerDefenseReport && (
-                  <div className="p-3 bg-green-950/10 border border-green-500/20 rounded-lg">
-                    <p className="text-xs font-bold text-green-400 mb-1">
-                      Freelancer Defense (Quantum Meruit ICA Section 70)
-                    </p>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      {dispute.verdict.freelancerDefenseReport}
-                    </p>
-                  </div>
-                )}
-                {dispute.verdict.juryPanelReport && (
-                  <div className="p-3 bg-purple-950/10 border border-purple-500/20 rounded-lg">
-                    <p className="text-xs font-bold text-purple-400 mb-1">
-                      Jury Panel Findings
-                    </p>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      {dispute.verdict.juryPanelReport}
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Forensic Audit Report */}
-            {dispute.verdict.forensicAuditReport && (
-              <div className="p-3 bg-bg-primary rounded-lg border border-border">
-                <p className="text-xs font-bold text-accent-primary mb-1">
-                  Forensic Evidence Auditor Report (BSA 2023 Section 65B)
-                </p>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  {dispute.verdict.forensicAuditReport}
-                </p>
-              </div>
-            )}
-
-            {/* Quantum Meruit Math Bounds */}
-            {dispute.verdict.quantumMeruitCalculation && (
-              <div className="p-3 bg-accent-secondary/5 rounded-lg border border-accent-secondary/20">
-                <p className="text-xs font-bold text-accent-secondary mb-1">
-                  Neuro-Symbolic Quantum Meruit Baseline
-                </p>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  {dispute.verdict.quantumMeruitCalculation.formulaExplanation}
-                </p>
-              </div>
-            )}
-
-            {/* SHA-256 Award Hash */}
-            {dispute.verdict.awardHash && (
-              <div className="p-2.5 bg-bg-elevated rounded-lg border border-border flex items-center justify-between text-xs">
-                <span className="text-text-secondary font-mono text-[11px] truncate max-w-md">
-                  SHA-256 Hash: {dispute.verdict.awardHash}
-                </span>
-                <span className="text-[10px] px-2 py-0.5 bg-accent-success/20 text-accent-success rounded font-semibold">
-                  Verified Seal
-                </span>
-              </div>
-            )}
-
-            {dispute.verdict.escalatedToHuman && dispute.verdict.escalationReason && dispute.verdict.escalationReason !== "N/A" && (
-              <div className="p-3 bg-accent-danger/5 rounded-lg border border-accent-danger/20">
-                <p className="text-xs text-accent-danger font-medium mb-1 flex items-center gap-1">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Escalation Reason
-                </p>
-                <p className="text-sm text-text-primary leading-relaxed">
-                  {dispute.verdict.escalationReason}
-                </p>
-              </div>
-            )}
-            <div className="flex items-center gap-4 text-xs text-text-secondary">
-              <span>
-                Confidence:{" "}
-                <span className="font-mono">
-                  {(dispute.verdict.confidenceScore * 100).toFixed(0)}%
-                </span>
-              </span>
-              <span>
-                Model:{" "}
-                <span className="font-mono">
-                  {dispute.verdict.modelUsed}
-                </span>
-              </span>
-              {dispute.verdict.escalatedToHuman && (
-                <span className="text-accent-danger font-medium">
-                  ⚠ Flagged for human review
-                </span>
-              )}
-            </div>
-          </div>
-        </Card>
+        <VerdictPanel
+          verdict={dispute.verdict}
+          contract={dispute.contract}
+          dispute={dispute}
+          onUpdate={fetchDispute}
+          disputeStatus={dispute.status}
+          disputeId={dispute.id}
+          challengeCount={dispute.challengeCount || 0}
+          readOnly={true}
+        />
       )}
+
+      {/* Admin Regenerate AI Verdict & Analysis History */}
+      <AdminRegenerateAndHistory
+        dispute={dispute}
+        onDisputeRefresh={fetchDispute}
+      />
 
       {/* Challenge History */}
       {dispute.challengeCount > 0 && (

@@ -28,6 +28,9 @@ pnpm-debug.log*
 .vscode/
 .idea/
 
+# demo credentials
+demo-credentials.local.md
+
 # prisma
 apps/api/prisma/*.db
 

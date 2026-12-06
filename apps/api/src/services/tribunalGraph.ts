@@ -22,9 +22,12 @@ import {
   TribunalReport,
   EstablishedFactItem,
   UncertaintyItem,
+  DisputedFindingItem,
   NextStepAction,
   TribunalCaseSummary,
+  FinalTribunalReportDTO,
 } from "../types/tribunalTypes";
+import { FinalTribunalReportDTOSchema } from "../types/tribunalReportSchema";
 
 // ─── LangGraph State Annotation ───────────────────────────────────────────────
 
@@ -33,11 +36,13 @@ export const TribunalAnnotation = Annotation.Root({
   analysisRunId: Annotation<string>(),
   disputeVersion: Annotation<number>(),
   threadId: Annotation<string>(),
+  evidenceIdsOverride: Annotation<string[] | undefined>(),
 
   // Loaded DB records
   contract: Annotation<any>(),
   dispute: Annotation<any>(),
   milestones: Annotation<MilestoneContractData[]>(),
+  disputedMilestones: Annotation<MilestoneContractData[]>(),
   rawEvidence: Annotation<EvidenceProcessingItem[]>(),
 
   // Obligation & Multimodal Evidence Ingestion
@@ -55,6 +60,7 @@ export const TribunalAnnotation = Annotation.Root({
   neutralFactReview: Annotation<string>(),
   criterionAssessments: Annotation<CriterionAssessment[]>(),
   establishedFacts: Annotation<EstablishedFactItem[]>(),
+  disputedFindings: Annotation<DisputedFindingItem[]>(),
   disputedUncertainties: Annotation<UncertaintyItem[]>(),
 
   // Internal Machine-Readable Agent Findings (Cleanly separated from user-facing text)
@@ -213,7 +219,13 @@ async function loadDisputeDataNode(state: TribunalState): Promise<Partial<Tribun
     dueDate: m.dueDate ? new Date(m.dueDate).toISOString() : "",
   }));
 
-  const rawEvidence: EvidenceProcessingItem[] = (dispute.evidence || []).map((e: any) => ({
+  let evidenceList = dispute.evidence || [];
+  if (state.evidenceIdsOverride && Array.isArray(state.evidenceIdsOverride)) {
+    const allowedSet = new Set(state.evidenceIdsOverride);
+    evidenceList = evidenceList.filter((e: any) => allowedSet.has((e._id || e.id).toString()));
+  }
+
+  const rawEvidence: EvidenceProcessingItem[] = evidenceList.map((e: any) => ({
     id: (e._id || e.id).toString(),
     fileName: e.fileName,
     fileUrl: e.fileUrl,
@@ -240,13 +252,17 @@ async function loadDisputeDataNode(state: TribunalState): Promise<Partial<Tribun
 
 async function contractAnalysisNode(state: TribunalState): Promise<Partial<TribunalState>> {
   const start = Date.now();
+  const nonApproved = (state.milestones || []).filter((m) => m.status !== "APPROVED");
+  const targetMilestones = nonApproved.length > 0 ? nonApproved : state.milestones || [];
+
   const obligations = extractContractualObligations(
     state.contract?.title || "",
     state.contract?.description || "",
-    state.milestones || []
+    targetMilestones
   );
 
   return {
+    disputedMilestones: targetMilestones,
     obligations,
     checkpoints: [
       { node: "contractAnalysis", timestamp: new Date().toISOString(), durationMs: Date.now() - start },
@@ -619,6 +635,21 @@ const criterionEvaluationSchema: Schema = {
       },
       description: "Verified facts supported by objective evidence or mutual agreement.",
     },
+    disputedFindings: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          issue: { type: Type.STRING },
+          clientPosition: { type: Type.STRING },
+          freelancerPosition: { type: Type.STRING },
+          evidenceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ["id", "issue", "evidenceReferences"],
+      },
+      description: "Points actively contested between the parties with each side's position.",
+    },
     disputedIssues: {
       type: Type.ARRAY,
       items: {
@@ -666,7 +697,7 @@ const criterionEvaluationSchema: Schema = {
       },
     },
   },
-  required: ["agreedFacts", "disputedIssues", "criterionAssessments"],
+  required: ["agreedFacts", "disputedFindings", "disputedIssues", "criterionAssessments"],
 };
 
 async function neutralFactReviewNode(state: TribunalState): Promise<Partial<TribunalState>> {
@@ -691,7 +722,7 @@ ${state.freelancerDefenseReport}
 LEGAL STATUTORY CONTEXT:
 ${state.legalContextReport}
 
-Classify each criterion using VERIFIED_MET, PARTIALLY_MET_WITH_DEFECTS, UNVERIFIED, or NOT_MET.`;
+Classify EACH individual acceptance criterion listed under the obligations above (output one criterionAssessment per acceptance criterion, with contractualWeight summing to 100) using VERIFIED_MET, PARTIALLY_MET_WITH_DEFECTS, UNVERIFIED, or NOT_MET.`;
 
   const { text } = await callGemini({
     contents: prompt,
@@ -713,6 +744,14 @@ Classify each criterion using VERIFIED_MET, PARTIALLY_MET_WITH_DEFECTS, UNVERIFI
     statement: f.statement || "Parties agree that milestone development commenced.",
     evidenceReferences: f.evidenceReferences || [],
     source: "MUTUAL_AGREEMENT",
+  }));
+
+  const disputedFindings: DisputedFindingItem[] = (parsed.disputedFindings || []).map((d: any, i: number) => ({
+    id: d.id || `DISP-${i + 1}`,
+    issue: d.issue || "Compliance of submitted deliverable with milestone acceptance criteria.",
+    clientPosition: d.clientPosition,
+    freelancerPosition: d.freelancerPosition,
+    evidenceReferences: d.evidenceReferences || [],
   }));
 
   const disputedUncertainties: UncertaintyItem[] = (parsed.disputedIssues || []).map((u: any, i: number) => ({
@@ -776,6 +815,7 @@ Classify each criterion using VERIFIED_MET, PARTIALLY_MET_WITH_DEFECTS, UNVERIFI
   return {
     criterionAssessments: assessments,
     establishedFacts,
+    disputedFindings,
     disputedUncertainties,
     neutralFactReview: neutralSummary,
     agentFindings: [finding],
@@ -789,11 +829,16 @@ Classify each criterion using VERIFIED_MET, PARTIALLY_MET_WITH_DEFECTS, UNVERIFI
 
 async function deterministicNSQMENode(state: TribunalState): Promise<Partial<TribunalState>> {
   const start = Date.now();
-  const heldEscrow =
+  const disputedMilestoneSum = (state.disputedMilestones || []).reduce((acc, m) => acc + (m.amount || 0), 0);
+  const rawHeldEscrow =
     state.contract?.escrowWallet?.heldAmount ||
     state.contract?.totalAmount ||
     state.milestones?.reduce((acc, m) => acc + m.amount, 0) ||
     0;
+  const heldEscrow =
+    disputedMilestoneSum > 0 && rawHeldEscrow > 0
+      ? Math.min(rawHeldEscrow, disputedMilestoneSum)
+      : disputedMilestoneSum || rawHeldEscrow;
 
   const valuation = calculateDeterministicValuation({
     disputeId: state.disputeId,
@@ -865,8 +910,9 @@ async function chiefArbitratorSynthesisNode(state: TribunalState): Promise<Parti
     ? `Recommended Freelancer Release: ${valuation.recommendedReleasePercent}% (₹${valuation.recommendedReleaseAmount}), Recommended Client Refund: ${valuation.recommendedRefundPercent}% (₹${valuation.recommendedRefundAmount})`
     : `NO_FINANCIAL_RECOMMENDATION: Substantive criteria remain unverified. Milestone funds remain held in escrow pending party verification or human review.`;
 
+  const primaryMilestone = state.disputedMilestones?.[0] || state.milestones?.[0];
   const prompt = `CONTRACT: "${state.contract?.title}" (Escrow: ₹${valuation.disputedEscrowAmount.toLocaleString("en-IN")})
-DISPUTED MILESTONE: "${state.milestones?.[0]?.title || "Milestone 1"}"
+DISPUTED MILESTONE: "${primaryMilestone?.title || "Milestone 1"}" (₹${(primaryMilestone?.amount || valuation.disputedEscrowAmount).toLocaleString("en-IN")})
 CLIENT STATEMENT: "${state.dispute?.clientStatement}"
 FREELANCER STATEMENT: "${state.dispute?.freelancerStatement || "No statement"}"
 
@@ -926,8 +972,8 @@ Generate the user-facing synthesis matching the required schema. Ensure the Trib
     projectName: state.contract?.title || "Contract Scope",
     clientName: state.contract?.client?.name || "Client",
     freelancerName: state.contract?.freelancer?.name || "Freelancer",
-    disputedMilestoneTitle: state.milestones?.[0]?.title || state.dispute?.title || "Disputed Milestone",
-    disputedMilestoneAmount: state.milestones?.[0]?.amount || valuation.disputedEscrowAmount,
+    disputedMilestoneTitle: primaryMilestone?.title || state.dispute?.title || "Disputed Milestone",
+    disputedMilestoneAmount: primaryMilestone?.amount || valuation.disputedEscrowAmount,
     disputedEscrowAmount: valuation.disputedEscrowAmount,
     currency: state.contract?.currency || "INR",
   };
@@ -1034,6 +1080,103 @@ async function validationEscalationNode(state: TribunalState): Promise<Partial<T
   ].join("|");
 
   const awardHash = crypto.createHash("sha256").update(canonicalPayload).digest("hex");
+  const modelUsedStr = `${AI_CONFIG.primaryModel} (LangGraph DAG NS-QME v2.1)`;
+  const contractAnalysisText = `Contract scope "${state.contract?.title}" evaluated across ${state.obligations?.length || 0} disputed obligation(s). Supported completion range: ${valuation.supportedCompletionLowerBound}% to ${valuation.supportedCompletionUpperBound}%.`;
+
+  const rawReportDTO: FinalTribunalReportDTO = {
+    caseSummary: {
+      projectName: structuredReport.caseSummary.projectName,
+      disputeTitle: state.dispute?.title || structuredReport.caseSummary.disputedMilestoneTitle,
+      clientName: structuredReport.caseSummary.clientName,
+      freelancerName: structuredReport.caseSummary.freelancerName,
+      disputedMilestoneTitle: structuredReport.caseSummary.disputedMilestoneTitle,
+      disputedMilestoneAmount: structuredReport.caseSummary.disputedMilestoneAmount,
+      disputedEscrowAmount: structuredReport.caseSummary.disputedEscrowAmount,
+      currency: structuredReport.caseSummary.currency,
+      evidenceCount: (state.ingestedEvidence || []).length,
+    },
+    reviewStatus: {
+      status: requiresHumanReview ? "HUMAN_REVIEW_REQUIRED" : "ADVISORY_READY",
+      requiresHumanReview,
+      reason: requiresHumanReview ? escalationReason : null,
+      confidenceScore,
+      confidenceLabel: confidenceScore >= 0.8 ? "High" : confidenceScore >= 0.6 ? "Moderate" : "Low",
+    },
+    financialRecommendation: {
+      status: valuation.financialRecommendationStatus,
+      isProvisional: !valuation.hasFinancialRecommendation || requiresHumanReview,
+      escrowAmount: valuation.disputedEscrowAmount,
+      freelancerReleaseAmount: valuation.hasFinancialRecommendation ? valuation.recommendedReleaseAmount : null,
+      clientRefundAmount: valuation.hasFinancialRecommendation ? valuation.recommendedRefundAmount : null,
+      freelancerReleasePercent: valuation.hasFinancialRecommendation ? valuation.recommendedReleasePercent : null,
+      clientRefundPercent: valuation.hasFinancialRecommendation ? valuation.recommendedRefundPercent : null,
+      summary: structuredReport.recommendation.conciseSummary,
+      rationale: structuredReport.recommendation.justification,
+    },
+    assessmentSummary: structuredReport.tribunalAssessment,
+    verifiedFindings: (state.establishedFacts || []).map((f) => ({
+      id: f.id,
+      statement: f.statement,
+      evidenceReferences: f.evidenceReferences || [],
+    })),
+    disputedFindings: (state.disputedFindings || []).map((d) => ({
+      id: d.id,
+      issue: d.issue,
+      clientPosition: d.clientPosition,
+      freelancerPosition: d.freelancerPosition,
+      evidenceReferences: d.evidenceReferences || [],
+    })),
+    unresolvedFindings: (state.disputedUncertainties || []).map((u) => ({
+      id: u.id,
+      issue: u.issue,
+      impact: u.impact,
+      missingEvidence: u.missingEvidence || [],
+    })),
+    criterionAssessments: state.criterionAssessments || [],
+    legalConsiderations: (state.legalStatutes || []).map((s) => ({
+      statute: s.statute,
+      section: s.section || "General",
+      relevance: s.conciseParaphrase,
+      uncertaintyNote: !valuation.hasFinancialRecommendation
+        ? "Application depends on verification of disputed deliverable compliance."
+        : undefined,
+    })),
+    requiredActions: (structuredReport.nextSteps || []).map((n) => ({
+      targetParty: n.targetParty,
+      action: n.action,
+      purpose: n.purpose,
+    })),
+    limitations: {
+      isAdvisory: true,
+      disclaimerText: structuredReport.limitations.disclaimerText,
+      simulatedEscrowNote: structuredReport.limitations.simulatedEscrowNote,
+      sha256IntegrityNote:
+        "A SHA-256 hash confirms binary consistency with the uploaded file; it does not prove the operational truth or authenticity of its contents.",
+    },
+    detailedAgentReports: {
+      contractAnalysis: contractAnalysisText,
+      forensicAudit: state.forensicReport || "",
+      clientArguments: state.clientAdvocateReport || "",
+      freelancerArguments: state.freelancerDefenseReport || "",
+      neutralFindings: state.neutralFactReview || "",
+      legalAssessment: state.legalContextReport || "",
+      valuationMethodology: valuation.calculationBreakdown || [],
+    },
+    auditMetadata: {
+      analysisRunId: state.analysisRunId,
+      modelUsed: modelUsedStr,
+      rubricVersion: AI_CONFIG.rubricVersion,
+      promptVersion: AI_CONFIG.promptVersion,
+      analyzedAt: new Date().toISOString(),
+      awardHash,
+      checkpoints: (state.checkpoints || []).map((c) => ({
+        node: c.node,
+        durationMs: c.durationMs,
+      })),
+    },
+  };
+
+  const validatedReportDTO = FinalTribunalReportDTOSchema.parse(rawReportDTO);
 
   const finalVerdict = {
     disputeId: state.disputeId,
@@ -1041,14 +1184,14 @@ async function validationEscalationNode(state: TribunalState): Promise<Partial<T
     freelancerFaultPercent: valuation.hasFinancialRecommendation ? valuation.recommendedReleasePercent : 0,
     clientRefundPercent: valuation.hasFinancialRecommendation ? valuation.recommendedRefundPercent : 0,
     freelancerReleasePercent: valuation.hasFinancialRecommendation ? valuation.recommendedReleasePercent : 0,
-    reasoning: structuredReport?.tribunalAssessment || state.chiefArbitratorReasoning,
-    contractAnalysis: `Contract scope "${state.contract?.title}" evaluated across ${state.obligations?.length || 0} obligations. Supported completion range: ${valuation.supportedCompletionLowerBound}% to ${valuation.supportedCompletionUpperBound}%.`,
+    reasoning: validatedReportDTO.assessmentSummary || state.chiefArbitratorReasoning,
+    contractAnalysis: contractAnalysisText,
     evidenceSummary: `Ingested ${(state.ingestedEvidence || []).length} evidence documents. File integrity verified against SHA-256 hashes under BSA 2023 Section 63.`,
     legalBasis: state.legalContextReport,
     confidenceScore,
     escalatedToHuman: requiresHumanReview,
     escalationReason,
-    structuredReport,
+    structuredReport: validatedReportDTO,
     clientAdvocateReport: state.clientAdvocateReport,
     freelancerDefenseReport: state.freelancerDefenseReport,
     forensicAuditReport: state.forensicReport,
@@ -1065,7 +1208,7 @@ async function validationEscalationNode(state: TribunalState): Promise<Partial<T
     },
     awardHash,
     analysisRunId: state.analysisRunId,
-    modelUsed: `${AI_CONFIG.primaryModel} (LangGraph DAG NS-QME v2.1)`,
+    modelUsed: modelUsedStr,
   };
 
   return {
@@ -1135,8 +1278,10 @@ export async function executeTribunalGraph(params: {
   disputeId: string;
   analysisRunId: string;
   disputeVersion: number;
+  threadId?: string;
+  evidenceIdsOverride?: string[];
 }): Promise<any> {
-  const threadId = `dispute-${params.disputeId}-v${params.disputeVersion}-${Date.now()}`;
+  const threadId = params.threadId || `dispute-${params.disputeId}-v${params.disputeVersion}-${params.analysisRunId}-${Date.now()}`;
   const graph = createTribunalGraph();
 
   // Create initial state
@@ -1145,6 +1290,7 @@ export async function executeTribunalGraph(params: {
     analysisRunId: params.analysisRunId,
     disputeVersion: params.disputeVersion,
     threadId,
+    evidenceIdsOverride: params.evidenceIdsOverride,
     checkpoints: [],
     errors: [],
   };

@@ -104,6 +104,33 @@ export interface IContractExpectations {
   preferredEscalationMethod?: string;
 }
 
+export type VerificationStatus =
+  | "UNVERIFIED"
+  | "PENDING"
+  | "VERIFIED"
+  | "REJECTED";
+
+export interface IVerificationDocument {
+  type: string;
+  url: string;
+  fileName?: string;
+  publicId?: string;
+  uploadedAt: Date;
+}
+
+export interface IUserVerification {
+  isVerified: boolean;
+  status: VerificationStatus;
+  fullName?: string | null;
+  documentType?: string | null;
+  notes?: string | null;
+  submittedAt?: Date | null;
+  reviewedAt?: Date | null;
+  reviewedBy?: string | null;
+  rejectionReason?: string | null;
+  documents: IVerificationDocument[];
+}
+
 export interface IPrivacySettings {
   showEmail: boolean;
   showPhone: boolean;
@@ -169,6 +196,13 @@ export interface IUser extends Document {
 
   // Privacy & Access Control
   privacySettings?: IPrivacySettings;
+
+  // Optional Profile Verification
+  isVerified?: boolean;
+  verification: IUserVerification;
+
+  // Demo Flag
+  isDemo?: boolean;
 
   createdAt: Date;
   updatedAt: Date;
@@ -377,6 +411,48 @@ const UserSchema = new Schema<IUser>(
 
     // Privacy Settings
     privacySettings: { type: PrivacySettingsSchema, default: () => ({}) },
+
+    // Optional Profile Verification
+    verification: {
+      type: new Schema(
+        {
+          isVerified: { type: Boolean, default: false, index: true },
+          status: {
+            type: String,
+            enum: ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"],
+            default: "UNVERIFIED",
+            index: true,
+          },
+          fullName: { type: String, default: null },
+          documentType: { type: String, default: null },
+          notes: { type: String, default: null },
+          submittedAt: { type: Date, default: null },
+          reviewedAt: { type: Date, default: null },
+          reviewedBy: { type: String, default: null },
+          rejectionReason: { type: String, default: null },
+          documents: {
+            type: [
+              new Schema(
+                {
+                  type: { type: String, required: true },
+                  url: { type: String, required: true },
+                  fileName: { type: String, default: null },
+                  publicId: { type: String, default: null },
+                  uploadedAt: { type: Date, default: Date.now },
+                },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
+        },
+        { _id: false }
+      ),
+      default: () => ({ isVerified: false, status: "UNVERIFIED", documents: [] }),
+    },
+
+    // Demo Flag
+    isDemo: { type: Boolean, default: false },
   },
   {
     timestamps: true,
@@ -384,6 +460,7 @@ const UserSchema = new Schema<IUser>(
       virtuals: true,
       transform: (_doc, ret: any) => {
         ret.id = ret._id ? ret._id.toString() : ret.id;
+        ret.isVerified = Boolean(ret.verification?.isVerified);
         delete ret._id;
         delete ret.__v;
         return ret;
@@ -393,6 +470,7 @@ const UserSchema = new Schema<IUser>(
       virtuals: true,
       transform: (_doc, ret: any) => {
         ret.id = ret._id ? ret._id.toString() : ret.id;
+        ret.isVerified = Boolean(ret.verification?.isVerified);
         delete ret._id;
         delete ret.__v;
         return ret;

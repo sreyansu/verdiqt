@@ -1,11 +1,14 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Dispute, Contract, EscrowWallet, User, Verdict, Milestone } from "../models";
+import { Dispute, Contract, EscrowWallet, User, Verdict, Milestone, AnalysisRun } from "../models";
 import { requireAuthWithUser, requireAdmin } from "../middleware/firebaseAuth";
 import { validate } from "../middleware/validate";
 import { getIO } from "../lib/socket";
 import { runMediationEngine } from "../services/mediationEngine";
 import { executeTribunalGraph } from "../services/tribunalGraph";
+import { analysisQueue } from "../services/analysisQueue";
+import { cloudinary } from "../lib/cloudinary";
+import { createInAppNotification } from "../services/notificationService";
 
 const router: any = Router();
 
@@ -457,6 +460,280 @@ router.post(
           details: mediationError.message,
         });
       }
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const regenerateVerdictSchema = z.object({
+  reason: z.string().trim().min(3, "Reason must be at least 3 characters").max(500),
+  includeLatestEvidence: z.boolean().default(true),
+});
+
+// POST /api/admin/disputes/:disputeId/regenerate-verdict — Trigger a new versioned AI tribunal run
+router.post(
+  "/disputes/:disputeId/regenerate-verdict",
+  validate(regenerateVerdictSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const adminUser = (req as any).dbUser;
+      const disputeId = req.params.disputeId as string;
+      const { reason, includeLatestEvidence } = req.body;
+
+      const result = await analysisQueue.enqueueAdminRegeneration({
+        disputeId,
+        adminUser,
+        reason,
+        includeLatestEvidence,
+      });
+
+      if (!result.queued) {
+        res.status(result.statusCode || 400).json({
+          success: false,
+          error: result.reason || "Unable to regenerate verdict",
+        });
+        return;
+      }
+
+      res.status(202).json({
+        success: true,
+        data: {
+          runId: result.runId,
+          versionNumber: result.versionNumber,
+          status: result.status || "PENDING",
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /api/admin/disputes/:disputeId/analysis-history — Retrieve all immutable analysis versions
+router.get(
+  "/disputes/:disputeId/analysis-history",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const disputeId = req.params.disputeId as string;
+      const dispute = await Dispute.findById(disputeId).select("_id title status version");
+      if (!dispute) {
+        res.status(404).json({ success: false, error: "Dispute not found" });
+        return;
+      }
+
+      const runs = await AnalysisRun.find({ disputeId: dispute._id })
+        .populate("resultVerdictId")
+        .sort({ versionNumber: -1, createdAt: -1 });
+
+      // Include any legacy Verdict that was created without an AnalysisRun record
+      const runVerdictIds = new Set(
+        runs.map((r: any) => r.resultVerdictId?._id?.toString()).filter(Boolean)
+      );
+      const orphanVerdicts = await Verdict.find({
+        disputeId: dispute._id,
+        _id: { $nin: Array.from(runVerdictIds) },
+      }).sort({ createdAt: -1 });
+
+      const legacyEntries = orphanVerdicts.map((v: any, idx: number) => ({
+        id: `legacy-${v._id}`,
+        disputeId: dispute._id.toString(),
+        analysisRunId: v.analysisRunId || `LEGACY-${v._id.toString().slice(-6)}`,
+        versionNumber: v.versionNumber || idx + 1,
+        status: "COMPLETED",
+        triggerType: "LEGACY_ANALYSIS",
+        triggeredBy: { name: "System Legacy", role: "SYSTEM" },
+        regenerationReason: "Initial tribunal analysis",
+        modelId: v.modelUsed || "Verdiqt Legacy Engine",
+        graphVersion: "v1.0",
+        rubricVersion: v.valuationResult?.calculationVersion || "v1.0",
+        startedAt: v.createdAt,
+        completedAt: v.createdAt,
+        isSuperseded: Boolean(v.isSuperseded),
+        resultVerdictId: v,
+        evidenceSnapshot: [],
+        finalRecommendation: {
+          financialStatus: v.structuredReport?.financialRecommendation?.status || "PROVISIONAL",
+          freelancerReleasePercent: v.freelancerReleasePercent,
+          clientRefundPercent: v.clientRefundPercent,
+          confidenceScore: v.confidenceScore,
+          escalatedToHuman: v.escalatedToHuman,
+          awardHash: v.awardHash,
+        },
+      }));
+
+      res.json({
+        success: true,
+        data: [...runs, ...legacyEntries].sort((a: any, b: any) => (b.versionNumber || 0) - (a.versionNumber || 0)),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /api/admin/verifications — List verification submissions
+router.get(
+  "/verifications",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const statusFilter = req.query.status as string | undefined;
+      const query: any = { role: { $in: ["CLIENT", "FREELANCER"] } };
+
+      if (statusFilter && ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"].includes(statusFilter)) {
+        query["verification.status"] = statusFilter;
+      } else {
+        query["verification.status"] = { $in: ["PENDING", "VERIFIED", "REJECTED"] };
+      }
+
+      const users = await User.find(query)
+        .select("name email role avatarUrl company professionalTitle city country verification createdAt")
+        .sort({ "verification.submittedAt": -1, createdAt: -1 });
+
+      res.json({ success: true, data: users });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /api/admin/verifications/:id — Inspect single verification submission with authorized signed document URLs
+router.get(
+  "/verifications/:id",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user: any = await User.findById(req.params.id).select(
+        "name email role avatarUrl company professionalTitle city country verification createdAt"
+      );
+
+      if (!user) {
+        res.status(404).json({ success: false, error: "User not found" });
+        return;
+      }
+
+      const docs = (user.verification?.documents || []).map((doc: any) => {
+        let signedUrl = doc.url;
+        if (doc.publicId) {
+          try {
+            const isPdf = doc.fileName?.toLowerCase().endsWith(".pdf") || doc.url?.includes("/raw/");
+            signedUrl = cloudinary.url(doc.publicId, {
+              resource_type: isPdf ? "raw" : "image",
+              type: "authenticated",
+              sign_url: true,
+              secure: true,
+            });
+          } catch {
+            signedUrl = doc.url;
+          }
+        }
+        return {
+          type: doc.type,
+          fileName: doc.fileName,
+          uploadedAt: doc.uploadedAt,
+          url: signedUrl,
+        };
+      });
+
+      const data = user.toJSON();
+      if (data.verification) {
+        data.verification.documents = docs;
+      }
+
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// PATCH /api/admin/verifications/:id/approve — Approve a user's profile verification
+router.patch(
+  "/verifications/:id/approve",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const adminUser = (req as any).dbUser;
+      const targetUser: any = await User.findById(req.params.id);
+
+      if (!targetUser) {
+        res.status(404).json({ success: false, error: "User not found" });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.params.id,
+        {
+          $set: {
+            "verification.isVerified": true,
+            "verification.status": "VERIFIED",
+            "verification.reviewedAt": new Date(),
+            "verification.reviewedBy": (adminUser._id || adminUser.id).toString(),
+            "verification.rejectionReason": null,
+          },
+        },
+        { new: true }
+      );
+
+      console.log(`[AdminVerification] APPROVED user=${req.params.id} by admin=${adminUser.email}`);
+
+      createInAppNotification({
+        recipientId: targetUser._id,
+        type: "VERIFICATION_APPROVED",
+        title: "Profile Verified on Verdiqt",
+        message: "Your identity verification has been approved. Your verified badge is now active on your profile.",
+        targetRoute: "/dashboard",
+      }).catch(console.error);
+
+      res.json({ success: true, data: updated });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const rejectVerificationSchema = z.object({
+  reason: z.string().trim().min(5, "Please provide a clear rejection reason (at least 5 characters)").max(500),
+});
+
+// PATCH /api/admin/verifications/:id/reject — Reject a user's profile verification
+router.patch(
+  "/verifications/:id/reject",
+  validate(rejectVerificationSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const adminUser = (req as any).dbUser;
+      const { reason } = req.body;
+      const targetUser: any = await User.findById(req.params.id);
+
+      if (!targetUser) {
+        res.status(404).json({ success: false, error: "User not found" });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.params.id,
+        {
+          $set: {
+            "verification.isVerified": false,
+            "verification.status": "REJECTED",
+            "verification.reviewedAt": new Date(),
+            "verification.reviewedBy": (adminUser._id || adminUser.id).toString(),
+            "verification.rejectionReason": reason,
+          },
+        },
+        { new: true }
+      );
+
+      console.log(`[AdminVerification] REJECTED user=${req.params.id} by admin=${adminUser.email} reason="${reason}"`);
+
+      createInAppNotification({
+        recipientId: targetUser._id,
+        type: "VERIFICATION_REJECTED",
+        title: "Verification Update",
+        message: `Your verification submission requires attention: ${reason}`,
+        targetRoute: "/dashboard",
+      }).catch(console.error);
+
+      res.json({ success: true, data: updated });
     } catch (error) {
       next(error);
     }

@@ -120,6 +120,8 @@ export interface DbUser {
   role: "CLIENT" | "FREELANCER" | "ADMIN" | string;
   avatarUrl?: string | null;
   walletBalance: number;
+  isVerified?: boolean;
+  verification?: any;
 
   // General & Location
   company?: string | null;

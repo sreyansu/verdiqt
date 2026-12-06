@@ -144,6 +144,7 @@ DisputeSchema.virtual("verdict", {
   localField: "_id",
   foreignField: "disputeId",
   justOne: true,
+  options: { sort: { createdAt: -1 } },
 });
 
 export const Dispute: Model<IDispute> =
