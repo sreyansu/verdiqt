@@ -1,0 +1,3 @@
+# Isolated Python dependencies for the Verdiqt ML extension.
+# Keep this environment strictly separate from apps/api and apps/web.
+# Packages will be pinned here as each pipeline stage is implemented.

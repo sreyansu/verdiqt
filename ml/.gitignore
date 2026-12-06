@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Isolated virtual environment
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets (raw, interim, processed, evaluation)
+datasets/raw/*
+datasets/interim/*
+datasets/processed/*
+datasets/evaluation/*
+!datasets/**/.gitkeep
+
+# Model weights, checkpoints, and experiment artifacts
+checkpoints/*
+!checkpoints/.gitkeep
+experiments/*
+!experiments/.gitkeep
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.ckpt
+*.h5
+
+# ML caches & tracking
+.cache/
+huggingface/
+wandb/
+mlruns/
+
+# Credentials, secrets, and local environment files
+.env
+.env.*
+!.env.example
+*credentials*
+*secret*
+*.key
+*.pem
