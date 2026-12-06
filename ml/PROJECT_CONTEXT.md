@@ -45,7 +45,8 @@
 - Eventually design a controlled continual-learning pipeline (never automatically training on unreviewed AI-generated verdicts, and never automatically deploying/integrating into production).
 
 ## 4. Dataset Sources and Licences
-- *Not yet selected.* (Pending dataset sourcing and licence verification; must exclude private information, secrets, credentials, or real dispute evidence.)
+- **CUAD v1 (`ml/datasets/raw/cuad/CUAD_v1.json`)**: Contract Understanding Atticus Dataset (public legal contract QA dataset, CC BY 4.0). Raw and processed dataset files remain gitignored under `ml/datasets/`.
+- Must continue to exclude private information, secrets, credentials, or real dispute evidence.
 
 ## 5. Files Created or Modified
 - Created: `ml/PROJECT_CONTEXT.md`
@@ -60,12 +61,18 @@
   - `ml/configs/`
   - `ml/checkpoints/`
   - `ml/experiments/`
+- Created CUAD inspection & annotation analysis scripts (`8a31e93`):
+  - `ml/analyze_answer_counts.py`, `ml/analyze_contract_lengths.py`, `ml/analyze_cuad_annotations.py`, `ml/inspect_cuad_annotations.py`, `ml/inspect_multiple_answers.py`, `ml/inspect_training_samples.py`
+- Created CUAD sampling, splitting, and cleaning scripts (`899529d`):
+  - `ml/create_cuad_sample.py`, `ml/split_cuad_dataset.py`, `ml/verify_cuad_splits.py`, `ml/clean_cuad_dataset.py`
+- Created CUAD tokenization, chunking, and offset alignment scripts (`4c9e577`):
+  - `ml/chunking_experiment.py`, `ml/tokenize_cuad.py`, `ml/experiment_overflow_chunks.py`, `ml/find_answer_in_chunks.py`, `ml/map_answer_to_chunk.py`, `ml/inspect_answer_offsets.py`, `ml/test_offset_based_alignment.py`, `ml/test_multiple_answer_alignment.py`, `ml/debug_unmatched_answers.py`, `ml/diagnose_unmatched_cuad_answers.py`, `ml/validate_all_cuad_alignment.py`
 
 ## 6. Dataset Preparation Decisions
-- *Pending.*
+- Exploring CUAD v1 (`CUAD_v1.json`) with train/val/test splits (`ml/datasets/processed/cuad/splits`) and text cleaning (`ml/datasets/processed/cuad/cleaned`).
 
 ## 7. Preprocessing Decisions
-- *Pending.*
+- Experimenting with `bert-base-uncased` tokenization, sliding-window overflow chunking, and character-offset-based answer span alignment (including multi-answer handling and unmatched-answer diagnostics).
 
 ## 8. Model and Training Configuration
 - *Pending.* (Isolated Python 3.12.7 virtual environment created at `ml/.venv`; no packages installed or models downloaded yet. Do not install experimental Python dependencies into `apps/api` or `apps/web`.)
@@ -75,10 +82,11 @@
 - Created `ml/PROJECT_CONTEXT.md` to establish project continuity.
 - Fetched latest `origin/main` (`2dadbec`) and created isolated branch `feature/verdiqt-model-training` from `origin/main` without modifying `main` or existing application files.
 - Created isolated `ml/` workspace directory structure, `ml/.gitignore`, `ml/requirements.txt`, `ml/README.md`, and `ml/.venv` (Python 3.12.7) without modifying root `package.json` or any existing apps/packages.
+- Added and committed 21 CUAD exploration, splitting, cleaning, chunking, and offset-alignment scripts across 3 commits (`8a31e93`, `899529d`, `4c9e577`).
 
 ## 10. Pending Tasks
-- Define target task schema and select public/synthetic dataset sources with verified licences.
-- Implement dataset cleaning and preprocessing pipeline.
+- Consolidate validated CUAD preprocessing & alignment logic into modular `ml/src/data/` and `ml/src/preprocessing/` modules.
+- Pin Python dependencies in `ml/requirements.txt`.
 - Select open-weight base model and fine-tuning configuration.
 - Run fine-tuning and evaluation.
 - Design controlled continual-learning pipeline (human-reviewed data only).
